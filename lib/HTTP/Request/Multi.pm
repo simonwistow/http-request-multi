@@ -1,9 +1,9 @@
 package HTTP::Request::Multi;
 
 use strict;
-use base qw(HTTP::Request);
 use MIME::Entity;
 use MIME::Parser;
+use HTTP::Request;
 use HTTP::Response;
 use constant ID_FIELD => 'Multipart-RequestID';
 
@@ -18,7 +18,7 @@ HTTP::Request::Multi - send multiple HTTP requests in parallel
         2 => HTTP::Request->new(POST => "http://example.com/upload.cgi, "Testing"),
     );
     # NOTE: what method is worked out automatically
-    my $req = HTTP::Request::Multi->new("http://example.com/multi", \%requests);
+    my $req = HTTP::Request::Multi->create_request("http://example.com/multi", \%requests);
     my $res = $ua->request($req);
 
     # parse the response 
@@ -31,32 +31,65 @@ HTTP::Request::Multi - send multiple HTTP requests in parallel
 
 =cut
 
-=head2 new <url> [requests]
+=head2 create_request <url> [requests]
 
-=head2 new <url> [header] [requests]
+=head2 create_request <url> [header] [requests]
 
 Create a new multi requests object.
 
 =cut
-sub new {
+sub create_request {
     my $class = shift;
     my $url   = shift || die "You must pass in a uri";
     my ($headers, $requests) = @_;
 
+    if (!defined $requests) {
+        $requests = $headers;
+        $headers  = undef;
+    }
+
     # If all requests are gets then this is a GET
     # otherwise make it a POST by default
     # TODO: allow force override of this
-    my $meth = 'GET';
-    my $msg  = MIME::Entity->build( Type => 'multipart/parallel', 'X-Mailer' => undef );
-    foreach my $key (keys %$requests) {
-        my $req = $requests->{$key};
-        $meth = 'POST' unless 'GET' eq $req->method;
-        # Add the key as a header and then create a new part for the message
-        $req->header( ID_FIELD() => $key );
-        $msg->attach( Type       => 'TEXT', Data => $req->as_string );
-    }
+    my $meth = (scalar(grep { 'GET' ne $_->method } values %$requests))? "POST" : "GET";
+    my $msg  = $class->_create_msg(%$requests);
+
     # Create the request
-    return $class->SUPER::new($meth => $url, $headers, $msg->as_string);
+    return HTTP::Request->new($meth => $url, $headers, $msg->as_string);
+}
+
+sub _create_msg {
+    my $class = shift;
+    my %parts = @_;
+    my $msg  = MIME::Entity->build( Type => 'multipart/parallel', 'X-Mailer' => undef );
+    foreach my $key (keys %parts) {
+        my $part = $parts{$key};
+        # Add the key as a header and then create a new part for the message
+        $part->header( ID_FIELD() => $key );
+        $msg->attach( Type       => 'TEXT', Data => $part->as_string );
+    }
+    return $msg;
+
+}
+
+=head create_response [header] [responses]
+
+Create a new multi-part HTTP::Response object.
+
+=cut
+sub create_response {
+    my $class     = shift;
+    my ($headers, $responses) = @_;
+    if (!defined $responses) {
+        $responses = $headers;
+        $headers   = undef;
+    }
+    my $msg  = $class->_create_msg(%$responses);
+    # Create the response
+    # TODO allow passing in of code and message
+    my $code = 200;
+    return HTTP::Response->new($code => undef, $headers, $msg->as_string);
+    
 }
 
 =head2 parse_response <HTTP::Response>
@@ -67,12 +100,12 @@ Assumes that the response was a success.
 
 =cut
 sub parse_response {
-    my $class = shift;
-    my $res   = shift;
+    my $class    = shift;
+    my $response = shift;
 
     # Create a new MIME parser with the content of the response
     # TODO some sort of verification?
-    my $msg   = MIME::Parser->parse_data($res->content);
+    my $msg   = MIME::Parser->parse_data($response->content);
 
     # Now extract the response from each part 
     # and map it to the Request-ID
