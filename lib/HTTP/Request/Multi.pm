@@ -7,6 +7,8 @@ use HTTP::Request;
 use HTTP::Response;
 use constant ID_FIELD => 'Multipart-RequestID';
 
+our $TMP_DIR = undef;
+
 =head1 NAME
 
 HTTP::Request::Multi - send multiple HTTP requests in parallel
@@ -26,6 +28,35 @@ HTTP::Request::Multi - send multiple HTTP requests in parallel
         my %map =  HTTP::Request::Multi->parse_response($res);
         # 1 will be a response to the GET, 2 will be the response to the POST
     }
+
+=head1 DESCRIPTION
+
+C<HTTP::Request::Multi> allows you to send multiple HTTP requests in
+parallel by using mime encoding (with the mime type C<multipart/parallel>).
+
+This is useful for pipelining several REST API calls together to avoid latency.
+
+You will, however, need a server capable of understanding the request or a 
+proxy that can split and recombine the requests. This code, or similar, should 
+work.
+
+    my $request    = shift;
+    my %map        = HTTP::Request::Multi->parse_request($request);
+    my $pua        = LWP::Parallel::UserAgent->new();
+
+    $pua->redirect(1);
+    $pua->register($_) for values %map;
+
+    my $entries    = $pua->wait;
+    my %responses;
+    foreach my $key (keys %$entries) {
+        my $id = $entries->{$key}->request->header( HTTP::Request::Multi::ID_FIELD() );
+        $responses{$id} = $entries->{$key}->response;
+    }
+    my $response   = HTTP::Request::Multi->create_response(undef, \%responses);
+    $response->protocol($request->protocol) if defined $request->protocol;
+    print $response->as_string;
+
 
 =head1 METHODS
 
@@ -72,7 +103,9 @@ sub _create_msg {
 
 }
 
-=head create_response [header] [responses]
+=head2 create_response [responses]
+
+=head2 create_response [header] [responses]
 
 Create a new multi-part HTTP::Response object.
 
@@ -143,13 +176,60 @@ sub _parse_message {
     return %map;
 }
 
+=head1 TEMP FILES
+
+By default C<HTTP::Request::Multi> does not use tmp files.
+
+However, if dealing with large responses, doing so may be faster.
+
+To use a tmp directory set C<$HTTP::Request::Multi::TMP_DIR> to a path.
+
+For example:
+
+    use File::Spec;
+    $HTTP::Request::Multi::TMP_DIR = File::Spec->tmpdir;
+
+or
+
+    use File::Temp qw(tempdir);
+    $HTTP::Request::Multi::TMP_DIR = tempdir(undef, CLEANUP => 1);
+
+which will clean up after itself.
+
+=cut
 our $parser;
 sub _parser {
     unless ($parser) {
         $parser = MIME::Parser->new;
-        $parser->output_to_core(1);
+        if ($TMP_DIR) {
+            $parser->tmp_dir($TMP_DIR);
+        } else {
+            $parser->output_to_core(1);
+        }
     }
     return $parser;
 }
 
+=head1 AUTHOR
+
+Simon Wistow <swistow@sixapart.com>
+
+=head1 LICENSE 
+
+HTTP::Request::Multi is free software; you may redistribute it and/or modify 
+it under the same terms as Perl itself.
+
+=head1 AUTHOR & COPYRIGHT 
+
+Except where otherwise noted, HTTP::Request::Multi is Copyright 2009 Simon Wistow. 
+
+All rights reserved.
+
+=head1 SUBVERSION 
+
+The latest version of HTTP::Request::Multi can be found at
+
+    http://code.sixapart.com/svn/HTTP-Request-Multi/trunk/
+
+=cut
 1;
