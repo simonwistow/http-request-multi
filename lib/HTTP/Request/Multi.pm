@@ -92,6 +92,17 @@ sub create_response {
     
 }
 
+=head2 parse_request <HTTP::Request>
+
+Returns a hash of Request-IDs to HTTP::Requests.
+
+=cut 
+sub parse_request {
+    my $class   = shift;
+    my $request = shift;
+    return $class->_parse_message($request);
+}
+
 =head2 parse_response <HTTP::Response>
 
 Returns a hash of Request-IDs to HTTP::Responses
@@ -102,10 +113,18 @@ Assumes that the response was a success.
 sub parse_response {
     my $class    = shift;
     my $response = shift;
+    return $class->_parse_message($response);
+}
+
+sub _parse_message {
+    my $class   = shift;
+    my $message = shift;
+
+    die $message->content;
 
     # Create a new MIME parser with the content of the response
     # TODO some sort of verification?
-    my $msg   = MIME::Parser->parse_data($response->content);
+    my $msg   = MIME::Parser->parse_data($message->content);
 
     # Now extract the response from each part 
     # and map it to the Request-ID
@@ -116,7 +135,6 @@ sub parse_response {
         $map{$id} = $res;
     }
     return %map;
-
 }
 
 1;
