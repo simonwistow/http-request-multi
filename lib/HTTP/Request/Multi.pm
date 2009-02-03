@@ -87,7 +87,7 @@ sub create_response {
     my $msg  = $class->_create_msg(%$responses);
     # Create the response
     # TODO allow passing in of code and message
-    my $code = 200;
+    my $code = 207;
     my $res  = HTTP::Response->new($code => "OK", $headers, $msg->as_string);
     $res->protocol('HTTP/1.0');
     unless (defined $res->content_length) {
@@ -129,20 +129,27 @@ sub _parse_message {
 
     # Create a new MIME parser with the content of the response
     # TODO some sort of verification?
-    my $cont  = $message->content;
-    #$cont =~ s!^200 OK[\r\n]+!!mg;
-    my $msg   = MIME::Parser->new->parse_data($cont);
+    my $mime      = $class->_parser->parse_data($message->content);
 
 
     # Now extract the response from each part 
     # and map it to the Request-ID
     my %map;
-    foreach my $part ($msg->parts) {
+    foreach my $part ($mime->parts) {
         my $res = $ret_class->parse($part->body_as_string);
         my $id  = $res->header(ID_FIELD());
         $map{$id} = $res;
     }
     return %map;
+}
+
+our $parser;
+sub _parser {
+    unless ($parser) {
+        $parser = MIME::Parser->new;
+        $parser->output_to_core(1);
+    }
+    return $parser;
 }
 
 1;
