@@ -1,0 +1,5 @@
+lib/HTTP/Request/Multi.pm
+MANIFEST			This list of files
+MANIFEST.SKIP
+t/pod-coverage.t
+t/pod.t
