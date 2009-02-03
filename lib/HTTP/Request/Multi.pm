@@ -7,6 +7,7 @@ use HTTP::Request;
 use HTTP::Response;
 use constant ID_FIELD => 'Multipart-RequestID';
 
+our $VERSION = '0.5';
 our $TMP_DIR = undef;
 
 =head1 NAME
