@@ -88,7 +88,13 @@ sub create_response {
     # Create the response
     # TODO allow passing in of code and message
     my $code = 200;
-    return HTTP::Response->new($code => undef, $headers, $msg->as_string);
+    my $res  = HTTP::Response->new($code => "OK", $headers, $msg->as_string);
+    $res->protocol('HTTP/1.0');
+    unless (defined $res->content_length) {
+        use bytes;
+        $res->content_length(length $res->content);
+    }
+    return $res;
     
 }
 
@@ -100,7 +106,7 @@ Returns a hash of Request-IDs to HTTP::Requests.
 sub parse_request {
     my $class   = shift;
     my $request = shift;
-    return $class->_parse_message($request);
+    return $class->_parse_message($request, 'HTTP::Request');
 }
 
 =head2 parse_response <HTTP::Response>
@@ -113,24 +119,26 @@ Assumes that the response was a success.
 sub parse_response {
     my $class    = shift;
     my $response = shift;
-    return $class->_parse_message($response);
+    return $class->_parse_message($response, 'HTTP::Response');
 }
 
 sub _parse_message {
-    my $class   = shift;
-    my $message = shift;
-
-    die $message->content;
+    my $class     = shift;
+    my $message   = shift;
+    my $ret_class = shift; 
 
     # Create a new MIME parser with the content of the response
     # TODO some sort of verification?
-    my $msg   = MIME::Parser->parse_data($message->content);
+    my $cont  = $message->content;
+    #$cont =~ s!^200 OK[\r\n]+!!mg;
+    my $msg   = MIME::Parser->new->parse_data($cont);
+
 
     # Now extract the response from each part 
     # and map it to the Request-ID
     my %map;
     foreach my $part ($msg->parts) {
-        my $res = HTTP::Response->parse($part->as_string);
+        my $res = $ret_class->parse($part->body_as_string);
         my $id  = $res->header(ID_FIELD());
         $map{$id} = $res;
     }
