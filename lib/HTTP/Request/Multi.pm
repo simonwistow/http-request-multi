@@ -129,7 +129,7 @@ sub create_response {
     # Create the response
     # TODO allow passing in of code and message
     my $code = 207;
-    return HTTP::Response->new($code => 'Multi-Status', $headers, $msg->as_string);
+    my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, $msg->as_string);
     $res->protocol('HTTP/1.0');
     unless (defined $res->content_length) {
         use bytes;
