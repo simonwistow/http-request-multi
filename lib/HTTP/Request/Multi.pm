@@ -5,7 +5,7 @@ use MIME::Entity;
 use MIME::Parser;
 use HTTP::Request;
 use HTTP::Response;
-use constant ID_FIELD => 'Multipart-RequestID';
+use constant ID_FIELD => 'Multipart-Request-ID';
 
 our $VERSION = '0.5';
 our $TMP_DIR = undef;
@@ -83,8 +83,8 @@ sub create_request {
     # If all requests are gets then this is a GET
     # otherwise make it a POST by default
     # TODO: allow force override of this
-    my $meth = (scalar(grep { 'GET' ne $_->method } values %$requests))? "POST" : "GET";
-    my $msg  = $class->_create_msg(%$requests);
+    my $meth = "POST"; #(scalar(grep { 'GET' ne $_->method } values %$requests))? "POST" : "GET";
+    my $msg  = $class->_create_msg('message/http-request', %$requests);
 
     # Create the request
     return HTTP::Request->new($meth => $url, $headers, $msg->as_string);
@@ -92,13 +92,20 @@ sub create_request {
 
 sub _create_msg {
     my $class = shift;
+    my $type  = shift;
     my %parts = @_;
     my $msg  = MIME::Entity->build( Type => 'multipart/parallel', 'X-Mailer' => undef );
     foreach my $key (keys %parts) {
         my $part = $parts{$key};
         # Add the key as a header and then create a new part for the message
-        $part->header( ID_FIELD() => $key );
-        $msg->attach( Type       => 'TEXT', Data => $part->as_string );
+        my $tmp  = MIME::Entity->build( 
+                      'Type'     => $type, 
+                      'Data'     => $part->as_string, 
+                      'X-Mailer' => undef, 
+        );
+        $tmp->head->replace( ID_FIELD() => $key );
+        $msg->add_part($tmp);
+
     }
     return $msg;
 
@@ -118,18 +125,17 @@ sub create_response {
         $responses = $headers;
         $headers   = undef;
     }
-    my $msg  = $class->_create_msg(%$responses);
+    my $msg  = $class->_create_msg('message/http-response', %$responses);
     # Create the response
     # TODO allow passing in of code and message
     my $code = 207;
-    my $res  = HTTP::Response->new($code => "OK", $headers, $msg->as_string);
+    return HTTP::Response->new($code => 'Multi-Status', $headers, $msg->as_string);
     $res->protocol('HTTP/1.0');
     unless (defined $res->content_length) {
         use bytes;
         $res->content_length(length $res->content);
     }
     return $res;
-    
 }
 
 =head2 parse_request <HTTP::Request>
