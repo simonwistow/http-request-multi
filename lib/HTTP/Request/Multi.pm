@@ -87,7 +87,9 @@ sub create_request {
     my $msg  = $class->_create_msg('message/http-request', %$requests);
 
     # Create the request
-    return HTTP::Request->new($meth => $url, $headers, $msg->as_string);
+    my $req = HTTP::Request->new($meth => $url, $headers, $msg->as_string);
+    $req->header('Content-Type' => 'multipart/parallel');
+    return $req;
 }
 
 sub _create_msg {
@@ -130,6 +132,7 @@ sub create_response {
     # TODO allow passing in of code and message
     my $code = 207;
     my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, $msg->as_string);
+    $res->header('Content-Type' => 'multipart/parallel');
     $res->protocol('HTTP/1.0');
     unless (defined $res->content_length) {
         use bytes;
