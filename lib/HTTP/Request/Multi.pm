@@ -180,7 +180,7 @@ sub _parse_message {
     my %map;
     foreach my $part ($mime->parts) {
         my $res = $ret_class->parse($part->body_as_string);
-        my $id  = $part->head->get(ID_FIELD());
+        my $id  = $part->head->get(ID_FIELD()); chomp($id);
         $map{$id} = $res;
     }
     return %map;
