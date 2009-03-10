@@ -6,6 +6,8 @@ my $build = Module::Build
          license       => 'perl',
          script_files  => [ ],
          requires      => {
+                          'HTTP::Request'              => 0,
+                          'HTTP::Response'             => 0,
                           'MIME::Tools'                => 0,
                           'Test::More'                 => 0,
                         },
