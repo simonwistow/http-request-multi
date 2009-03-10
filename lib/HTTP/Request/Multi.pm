@@ -265,7 +265,7 @@ sub create_response {
     # Create the response
     # TODO allow passing in of code and message
     my $code = 207;
-    my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, join("", $msg->body));
+    my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, join("", @{$msg->body}));
     $res->header('Content-Type' => $msg->head->get('Content-Type'));
     $res->protocol('HTTP/1.0');
     unless (defined $res->content_length) {
