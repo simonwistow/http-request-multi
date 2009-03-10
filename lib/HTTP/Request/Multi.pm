@@ -58,6 +58,136 @@ work.
     $response->protocol($request->protocol) if defined $request->protocol;
     print $response->as_string;
 
+=head1 SPECIFICATION
+
+If you want to implement the protocol in a different language this is a more formal specification:
+
+=head2 Request
+
+The request must be an HTTP C<POST> request. The C<Content-Type> must be C<multipart/parallel> and 
+must have a single MIME C<boundary> parameter as per the MIME specification.
+
+    http://www.w3.org/Protocols/rfc1341/7_2_Multipart.html#z1
+ 
+The body of the Request must contain one or more MIME parts. Each part must 
+have a C<Content-Type> of C<message/http-request>. It must also have a C<Multipart-Request-ID> 
+header which is unique to the whole Request. The ID need not be sequential. 
+
+The body of each part contains a serialisation of the sub-request as per the HTTP specification.
+
+And example request is shown below.
+
+    POST http://example.com
+    Content-Type: multipart/parallel; boundary="----------=_1236704275-16351-0"
+
+    This is a multi-part message in MIME format...
+
+    ------------=_1236704275-16351-0
+    Content-Type: message/http-request
+    Content-Disposition: inline
+    Content-Transfer-Encoding: binary
+    MIME-Version: 1.0
+    Multipart-Request-ID: 1
+
+    GET http://example.com/1.cgi
+
+
+    ------------=_1236704275-16351-0
+    Content-Type: message/http-request
+    Content-Disposition: inline
+    Content-Transfer-Encoding: binary
+    MIME-Version: 1.0
+    Multipart-Request-ID: 3
+
+    POST http://example.com/upload.cgi
+
+    Testing
+
+    ------------=_1236704275-16351-0
+    Content-Type: message/http-request
+    Content-Disposition: inline
+    Content-Transfer-Encoding: binary
+    MIME-Version: 1.0
+    Multipart-Request-ID: 2
+
+    GET http://example.com/2.html
+
+
+    ------------=_1236704275-16351-0--
+
+=head2 Response
+
+In the event of success the status of a the response must be 207 (Multi-status).
+The C<Content-Type> of the response must be C<multipart/parallel> and
+must have a single MIME C<boundary> parameter as per the MIME specification.
+
+The body of the Response must contain one or more MIME parts. There must be a part corresponding
+to each sub-request made. 
+
+Each part must have a C<Content-Type> of C<message/http-responset>. It must also have a 
+C<Multipart-Request-ID> header which is unique to the whole Response and refers to the sub-request 
+that this sub-response refers to. The responses need not be returned in the same order that they 
+were requested.
+
+The body of each part contains a serialisation of the sub-response as per the HTTP specification.
+
+And example response is shown below.
+
+
+    HTTP/1.0 207 Multi-Status
+    Date: Tue, 10 Mar 2009 18:52:12 GMT
+    Content-Type: multipart/parallel; boundary="----------=_1236711133-3134-3"
+
+    This is a multi-part message in MIME format...
+
+    ------------=_1236711133-3134-3
+    Content-Type: message/http-response
+    Content-Disposition: inline
+    Content-Transfer-Encoding: binary
+    MIME-Version: 1.0
+    Multipart-Request-ID: 1
+
+    500 (Internal Server Error)
+    Content-Length: 0
+    Content-Type: text/plain
+
+
+    ------------=_1236711133-3134-3
+    Content-Type: message/http-response
+    Content-Disposition: inline
+    Content-Transfer-Encoding: binary
+    MIME-Version: 1.0
+    Multipart-Request-ID: 3
+
+    200 (Ok)
+    Content-Type: text/html
+
+    <html>
+        <head>
+            <title>Hello World</title>
+        </head>
+        <body>
+            <p>Bonjour! Nihau! Guten Morgen!</p>
+        </body>
+    </html>
+
+    ------------=_1236711133-3134-3
+    Content-Type: message/http-response
+    Content-Disposition: inline
+    Content-Transfer-Encoding: binary
+    MIME-Version: 1.0
+    Multipart-Request-ID: 2
+
+    404 (Not Found)
+    Content-Type: text/plain
+
+    http://example.com/upload.cgi not found
+
+
+------------=_1236711133-3134-3--
+
+
+
 
 =head1 METHODS
 
