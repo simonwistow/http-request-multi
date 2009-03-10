@@ -89,8 +89,8 @@ And example request is shown below.
     MIME-Version: 1.0
     Multipart-Request-ID: 1
 
-    GET http://example.com/1.cgi
-
+    GET http://example.com/1.cgi HTTP/1.0
+    Accept: application/json
 
     ------------=_1236704275-16351-0
     Content-Type: message/http-request
@@ -99,7 +99,8 @@ And example request is shown below.
     MIME-Version: 1.0
     Multipart-Request-ID: 3
 
-    POST http://example.com/upload.cgi
+    POST http://example.com/upload.cgi HTTP/1.0
+    Content-Type: text/plain
 
     Testing
 
@@ -110,7 +111,9 @@ And example request is shown below.
     MIME-Version: 1.0
     Multipart-Request-ID: 2
 
-    GET http://example.com/2.html
+    GET http://example.com/2.html HTTP/1.0
+    Accept: text/html
+    If-Modified-Since: Sat, 29 Oct 1994 19:43:31 GMT
 
 
     ------------=_1236704275-16351-0--
@@ -161,6 +164,7 @@ And example response is shown below.
 
     200 (Ok)
     Content-Type: text/html
+    ETag: 7d19575d56b4df91085839f5a9925753d91d8cb2    
 
     <html>
         <head>
