@@ -87,8 +87,8 @@ sub create_request {
     my $msg  = $class->_create_msg('message/http-request', %$requests);
 
     # Create the request
-    my $req = HTTP::Request->new($meth => $url, $headers, $msg->as_string);
-    $req->header('Content-Type' => 'multipart/parallel');
+    my $req = HTTP::Request->new($meth => $url, $headers, join("", @{$msg->body}));
+    $req->header('Content-Type' => $msg->head->get('Content-Type'));
     return $req;
 }
 
@@ -131,8 +131,8 @@ sub create_response {
     # Create the response
     # TODO allow passing in of code and message
     my $code = 207;
-    my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, $msg->as_string);
-    $res->header('Content-Type' => 'multipart/parallel');
+    my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, join("", $msg->body));
+    $res->header('Content-Type' => $msg->head->get('Content-Type'));
     $res->protocol('HTTP/1.0');
     unless (defined $res->content_length) {
         use bytes;
@@ -170,9 +170,10 @@ sub _parse_message {
     my $message   = shift;
     my $ret_class = shift; 
 
+    my $tmp       = "Content-Type: ".$message->header('Content-Type')."\n";
     # Create a new MIME parser with the content of the response
     # TODO some sort of verification?
-    my $mime      = $class->_parser->parse_data($message->content);
+    my $mime      = $class->_parser->parse_data($tmp.$message->content);
 
 
     # Now extract the response from each part 
