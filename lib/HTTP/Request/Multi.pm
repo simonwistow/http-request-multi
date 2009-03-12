@@ -127,7 +127,7 @@ must have a single MIME C<boundary> parameter as per the MIME specification.
 The body of the Response must contain one or more MIME parts. There must be a part corresponding
 to each sub-request made. 
 
-Each part must have a C<Content-Type> of C<message/http-responset>. It must also have a 
+Each part must have a C<Content-Type> of C<message/http-response>. It must also have a 
 C<Multipart-Request-ID> header which is unique to the whole Response and refers to the sub-request 
 that this sub-response refers to. The responses need not be returned in the same order that they 
 were requested.
