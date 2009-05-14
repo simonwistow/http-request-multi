@@ -9,6 +9,7 @@ my $build = Module::Build
                           'HTTP::Request'              => 0,
                           'HTTP::Response'             => 0,
                           'MIME::Tools'                => 0,
+                          'URI'                        => 0,
                           'Test::More'                 => 0,
                         },
          create_makefile_pl => 'traditional',
