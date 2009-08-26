@@ -5,6 +5,7 @@ use MIME::Entity;
 use MIME::Parser;
 use HTTP::Request;
 use HTTP::Response;
+use URI;
 use constant ID_FIELD => 'Multipart-Request-ID';
 
 our $VERSION = '0.5';
@@ -77,7 +78,8 @@ The body of each part contains a serialisation of the sub-request as per the HTT
 
 And example request is shown below.
 
-    POST http://example.com
+    POST http://example.com HTTP/1.1
+    Host: example.com
     Content-Type: multipart/parallel; boundary="----------=_1236704275-16351-0"
 
     This is a multi-part message in MIME format...
@@ -211,18 +213,20 @@ sub create_request {
 
     if (!defined $requests) {
         $requests = $headers;
-        $headers  = undef;
+        $headers  = [];
     }
 
     # If all requests are gets then this is a GET
     # otherwise make it a POST by default
     # TODO: allow force override of this
-    my $meth = "POST"; #(scalar(grep { 'GET' ne $_->method } values %$requests))? "POST" : "GET";
-    my $msg  = $class->_create_msg('application/http-request', %$requests);
-
+    my $meth   = "POST"; #(scalar(grep { 'GET' ne $_->method } values %$requests))? "POST" : "GET";
+    my $msg    = $class->_create_msg('application/http-request', %$requests);
+    my $host   = eval { URI->new($url)->host };
     # Create the request
     my $req = HTTP::Request->new($meth => $url, $headers, join("", @{$msg->body}));
+    $req->protocol('HTTP/1.1');
     $req->header('Content-Type' => $msg->head->get('Content-Type'));
+    $req->header('Host'         => $host) if defined $host;
     return $req;
 }
 
@@ -267,7 +271,7 @@ sub create_response {
     my $code = 207;
     my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, join("", @{$msg->body}));
     $res->header('Content-Type' => $msg->head->get('Content-Type'));
-    $res->protocol('HTTP/1.0');
+    $res->protocol('HTTP/1.1');
     unless (defined $res->content_length) {
         use bytes;
         $res->content_length(length $res->content);
@@ -357,7 +361,9 @@ sub _parser {
 
 =head1 AUTHOR
 
-Simon Wistow <swistow@sixapart.com>
+Simon Wistow <simon@thegestalt.org>
+
+Martin Atkins <matkins@sixapart.com>
 
 =head1 LICENSE 
 
