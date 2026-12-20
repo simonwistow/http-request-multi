@@ -10,7 +10,7 @@ use HTTP::Response;
 use URI;
 use constant ID_FIELD => 'Multipart-Request-ID';
 
-our $VERSION = '0.5';
+our $VERSION = '0.6';
 our $TMP_DIR = undef;
 
 =head1 NAME
