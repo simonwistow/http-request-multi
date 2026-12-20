@@ -1,6 +1,8 @@
 package HTTP::Request::Multi;
 
 use strict;
+use warnings;
+use Carp qw(croak);
 use MIME::Entity;
 use MIME::Parser;
 use HTTP::Request;
@@ -208,7 +210,8 @@ Create a new multi requests object.
 =cut
 sub create_request {
     my $class = shift;
-    my $url   = shift || die "You must pass in a uri";
+    my $url   = shift;
+    croak "You must pass in a URL" unless defined $url && length $url;
     my ($headers, $requests) = @_;
 
     if (!defined $requests) {
@@ -216,18 +219,38 @@ sub create_request {
         $headers  = [];
     }
 
-    # If all requests are gets then this is a GET
-    # otherwise make it a POST by default
-    # TODO: allow force override of this
-    my $meth   = "POST"; #(scalar(grep { 'GET' ne $_->method } values %$requests))? "POST" : "GET";
-    my $msg    = $class->_create_msg('application/http-request', %$requests);
-    my $host   = eval { URI->new($url)->host };
-    # Create the request
-    my $req = HTTP::Request->new($meth => $url, $headers, join("", @{$msg->body}));
+    my $msg = $class->_create_msg('application/http-request', %$requests);
+    my $req = HTTP::Request->new(POST => $url, $headers, join("", @{$msg->body}));
     $req->protocol('HTTP/1.1');
-    $req->header('Content-Type' => $msg->head->get('Content-Type'));
-    $req->header('Host'         => $host) if defined $host;
+    $req->header('Content-Type' => _content_type($msg));
+    my $host = _host($url);
+    $req->header('Host' => $host) if defined $host;
+    $req->content_length(_byte_length($req->content));
     return $req;
+}
+
+# The Host header for a URL: its authority without any user name or
+# password, or undef if it has none (such as a relative URL)
+sub _host {
+    my $url  = shift;
+    my $host = eval { URI->new($url)->authority };
+    return undef unless defined $host;
+    $host =~ s/^.*\@//;
+    return length $host ? $host : undef;
+}
+
+sub _byte_length {
+    use bytes;
+    return length shift;
+}
+
+# MIME::Head gives back header values with their line ending
+sub _content_type {
+    my $msg = shift;
+    my $type = $msg->head->get('Content-Type');
+    $type =~ s/\r?\n[ \t]+/ /g;
+    $type =~ s/\s+\z//;
+    return $type;
 }
 
 sub _create_msg {
@@ -235,20 +258,23 @@ sub _create_msg {
     my $type  = shift;
     my %parts = @_;
     my $msg  = MIME::Entity->build( Type => 'multipart/parallel', 'X-Mailer' => undef );
-    foreach my $key (keys %parts) {
-        my $part = $parts{$key};
-        # Add the key as a header and then create a new part for the message
-        my $tmp  = MIME::Entity->build( 
-                      'Type'     => $type, 
-                      'Data'     => $part->as_string, 
-                      'X-Mailer' => undef, 
+    # Sort so that the same parts always give the same message
+    foreach my $key (sort keys %parts) {
+        # Passing a line ending to as_string stops it adding a newline
+        # to content which doesn't end in one
+        my $data = $parts{$key}->as_string("\n");
+        # MIME treats the CRLF before a boundary as part of the boundary,
+        # so a part ending in CR can't be sent as binary
+        my $tmp  = MIME::Entity->build(
+                      'Type'     => $type,
+                      'Encoding' => ($data =~ /\r\z/ ? 'base64' : 'binary'),
+                      'Data'     => $data,
+                      'X-Mailer' => undef,
         );
         $tmp->head->replace( ID_FIELD() => $key );
         $msg->add_part($tmp);
-
     }
     return $msg;
-
 }
 
 =head2 create_response [responses]
@@ -266,16 +292,10 @@ sub create_response {
         $headers   = undef;
     }
     my $msg  = $class->_create_msg('application/http-response', %$responses);
-    # Create the response
-    # TODO allow passing in of code and message
-    my $code = 207;
-    my $res  = HTTP::Response->new($code => 'Multi-Status', $headers, join("", @{$msg->body}));
-    $res->header('Content-Type' => $msg->head->get('Content-Type'));
+    my $res  = HTTP::Response->new(207 => 'Multi-Status', $headers, join("", @{$msg->body}));
+    $res->header('Content-Type' => _content_type($msg));
     $res->protocol('HTTP/1.1');
-    unless (defined $res->content_length) {
-        use bytes;
-        $res->content_length(length $res->content);
-    }
+    $res->content_length(_byte_length($res->content));
     return $res;
 }
 
@@ -306,23 +326,47 @@ sub parse_response {
 sub _parse_message {
     my $class     = shift;
     my $message   = shift;
-    my $ret_class = shift; 
+    my $ret_class = shift;
 
-    my $tmp       = "Content-Type: ".$message->header('Content-Type')."\n";
-    # Create a new MIME parser with the content of the response
-    # TODO some sort of verification?
-    my $mime      = $class->_parser->parse_data($tmp.$message->content);
+    my $type = $message->header('Content-Type');
+    croak "Can't parse a $ret_class that is not multipart/parallel (it has no Content-Type)"
+        unless defined $type && length $type;
+    croak "Can't parse a $ret_class that is not multipart/parallel (it's ".$message->content_type.")"
+        unless lc($message->content_type) eq 'multipart/parallel';
 
+    my $parser = $class->_parser;
+    my ($map, $error);
+    eval {
+        my $mime = $parser->parse_data("Content-Type: $type\n\n".$message->content);
+        $map = $class->_map_parts($mime, $ret_class);
+        1;
+    } or $error = $@ || "Unknown error";
+    # Remove any files the parser wrote, whether or not it worked
+    $parser->filer->purge;
+    die $error if defined $error;
+    return %$map;
+}
 
-    # Now extract the response from each part 
-    # and map it to the Request-ID
+# Map each part's Request-ID to the HTTP message in it
+sub _map_parts {
+    my ($class, $mime, $ret_class) = @_;
     my %map;
+    my $n = 0;
     foreach my $part ($mime->parts) {
-        my $res = $ret_class->parse($part->bodyhandle->as_string);
-        my $id  = $part->head->get(ID_FIELD()); chomp($id);
-        $map{$id} = $res;
+        $n++;
+        my $id = $part->head->get(ID_FIELD());
+        $id = '' unless defined $id;
+        $id =~ s/^\s+//;
+        $id =~ s/\s+\z//;
+        croak "Can't parse a $ret_class: part $n has no ".ID_FIELD()
+            unless length $id;
+        croak "Can't parse a $ret_class: more than one part has ".ID_FIELD()." $id"
+            if exists $map{$id};
+        my $body = $part->bodyhandle
+            or croak "Can't parse a $ret_class: part $n is ".$part->mime_type.", not an HTTP message";
+        $map{$id} = $ret_class->parse($body->as_string);
     }
-    return %map;
+    return \%map;
 }
 
 =head1 TEMP FILES
@@ -346,16 +390,17 @@ or
 which will clean up after itself.
 
 =cut
-our $parser;
+# A new parser every time, so that changes to $TMP_DIR are noticed
 sub _parser {
-    unless ($parser) {
-        $parser = MIME::Parser->new;
-        if ($TMP_DIR) {
-            $parser->tmp_dir($TMP_DIR);
-        } else {
-            $parser->output_to_core(1);
-        }
+    my $parser = MIME::Parser->new;
+    if (defined $TMP_DIR && length $TMP_DIR) {
+        $parser->output_dir($TMP_DIR);
+        $parser->tmp_dir($TMP_DIR);
+    } else {
+        $parser->output_to_core(1);
     }
+    # Name files ourselves, never from the (untrusted) message
+    $parser->filer->ignore_filename(1);
     return $parser;
 }
 
