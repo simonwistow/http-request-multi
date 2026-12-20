@@ -1,11 +1,14 @@
+Changes
+examples/multi
+examples/proxy
 lib/HTTP/Request/Multi.pm
+Makefile.PL
 MANIFEST			This list of files
 MANIFEST.SKIP
-t/00use.t
+README
+t/00-load.t
 t/01roundtrip-request.t
 t/02roundtrip-response.t
+t/manifest.t
 t/pod-coverage.t
 t/pod.t
-Makefile.PL
-META.yml
-examples/proxy
