@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '*'
+
+jobs:
+  release:
+    name: Release to GitHub and CPAN
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Stops the release unless the tag matches the version in every module and
+      # the newest Changes entry has that version and a date. Its notes become the
+      # GitHub release body.
+      - name: Check the version and get the release notes
+        id: notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo 'body<<EOF'
+            perl .github/release-notes.pl "$TAG"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      # Check the PAUSE secrets before anything is released, so a missing one
+      # fails here rather than after the GitHub release has been made. Secrets
+      # belong to one repository, so each needs its own.
+      - name: Check the CPAN upload secrets are set
+        env:
+          PAUSE_USER: ${{ secrets.PAUSE_USER }}
+          PAUSE_PASSWORD: ${{ secrets.PAUSE_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$PAUSE_USER" ] || missing="$missing PAUSE_USER"
+          [ -n "$PAUSE_PASSWORD" ] || missing="$missing PAUSE_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these repository secrets for the CPAN upload:$missing"
+            exit 1
+          fi
+
+      - name: Set up Perl
+        uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.44'
+
+      - name: Install dependencies
+        run: |
+          cpanm --notest --installdeps .
+          cpanm --notest CPAN::Uploader
+
+      - name: Test
+        run: perl Makefile.PL && make test
+
+      - name: Build distribution
+        run: make dist
+
+      - name: Find distribution tarball
+        id: dist
+        run: echo "filename=$(ls *.tar.gz)" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ steps.dist.outputs.filename }}
+          body: ${{ steps.notes.outputs.body }}
+
+      - name: Upload to CPAN
+        env:
+          PAUSE_USER: ${{ secrets.PAUSE_USER }}
+          PAUSE_PASSWORD: ${{ secrets.PAUSE_PASSWORD }}
+          DIST: ${{ steps.dist.outputs.filename }}
+        # Write the credentials to ~/.pause with shell builtins (umask, printf) so
+        # the password never appears in any process's command line arguments.
+        run: |
+          umask 077
+          printf 'user %s\npassword %s\n' "$PAUSE_USER" "$PAUSE_PASSWORD" > ~/.pause
+          cpan-upload "$DIST"
+          rm -f ~/.pause
