@@ -15,197 +15,170 @@ our $TMP_DIR = undef;
 
 =head1 NAME
 
-HTTP::Request::Multi - send multiple HTTP requests in parallel
+HTTP::Request::Multi - send several HTTP requests as one
 
-=head1 SYNOPIS
+=head1 SYNOPSIS
+
+    use HTTP::Request;
+    use HTTP::Request::Multi;
+    use LWP::UserAgent;
 
     my %requests = (
-        1 => HTTP::Request->new(GET  => "http://example.com"),
-        2 => HTTP::Request->new(POST => "http://example.com/upload.cgi, "Testing"),
+        1 => HTTP::Request->new(GET  => "http://example.com/"),
+        2 => HTTP::Request->new(POST => "http://example.com/upload.cgi", [], "Testing"),
     );
-    # NOTE: what method is worked out automatically
     my $req = HTTP::Request::Multi->create_request("http://example.com/multi", \%requests);
-    my $res = $ua->request($req);
+    my $res = LWP::UserAgent->new->request($req);
 
-    # parse the response 
     if ($res->is_success) {
-        my %map =  HTTP::Request::Multi->parse_response($res);
-        # 1 will be a response to the GET, 2 will be the response to the POST
+        my %responses = HTTP::Request::Multi->parse_response($res);
+        # $responses{1} is the response to the GET, $responses{2} to the POST
     }
 
 =head1 DESCRIPTION
 
-C<HTTP::Request::Multi> allows you to send multiple HTTP requests in
-parallel by using mime encoding (with the mime type C<multipart/parallel>).
+C<HTTP::Request::Multi> packs several HTTP requests into a single request
+using MIME (with the type C<multipart/parallel>), and unpacks the
+C<multipart/parallel> response that comes back.
 
-This is useful for pipelining several REST API calls together to avoid latency.
+This is useful for sending several REST API calls in one round trip to
+avoid latency.
 
-You will, however, need a server capable of understanding the request or a 
-proxy that can split and recombine the requests. This code, or similar, should 
-work.
+You will, however, need a server that understands the request, or a proxy
+that splits it up, makes the sub-requests and puts the responses back
+together. On the server side that looks something like this, where
+C<$request> is the L<HTTP::Request> that came in and C<fetch> makes each
+sub-request:
 
-    my $request    = shift;
-    my %map        = HTTP::Request::Multi->parse_request($request);
-    my $pua        = LWP::Parallel::UserAgent->new();
+    my %requests  = HTTP::Request::Multi->parse_request($request);
+    my %responses = map { $_ => fetch($requests{$_}) } keys %requests;
+    my $response  = HTTP::Request::Multi->create_response(\%responses);
 
-    $pua->redirect(1);
-    $pua->register($_) for values %map;
-
-    my $entries    = $pua->wait;
-    my %responses;
-    foreach my $key (keys %$entries) {
-        my $id = $entries->{$key}->request->header( HTTP::Request::Multi::ID_FIELD() );
-        $responses{$id} = $entries->{$key}->response;
-    }
-    my $response   = HTTP::Request::Multi->create_response(undef, \%responses);
-    $response->protocol($request->protocol) if defined $request->protocol;
-    print $response->as_string;
+F<examples/proxy.psgi> in the distribution is a proxy that does this,
+making the sub-requests at the same time with L<LWP::Parallel>.
 
 =head1 SPECIFICATION
 
-If you want to implement the protocol in a different language this is a more formal specification:
+If you want to implement the protocol in another language, this is a
+more formal description of it.
 
 =head2 Request
 
-The request must be an HTTP C<POST> request. The C<Content-Type> must be C<multipart/parallel> and 
-must have a single MIME C<boundary> parameter as per the MIME specification.
+The request must be an HTTP C<POST> request. Its C<Content-Type> must be
+C<multipart/parallel> with a C<boundary> parameter, as described in
+L<RFC 2046|https://www.rfc-editor.org/rfc/rfc2046#section-5.1>.
 
-    http://www.w3.org/Protocols/rfc1341/7_2_Multipart.html#z1
- 
-The body of the Request must contain one or more MIME parts. Each part must 
-have a C<Content-Type> of C<message/http-request>. It must also have a C<Multipart-Request-ID> 
-header which is unique to the whole Request. The ID need not be sequential. 
+The body of the request contains one or more MIME parts. Each part has a
+C<Content-Type> of C<application/http-request> and a
+C<Multipart-Request-ID> header, which must be unique within the request.
+The IDs can be any text and need not be in order. Each part's body is
+the sub-request, as described by the HTTP specification, except that
+the request line may leave out the HTTP version.
 
-The body of each part contains a serialisation of the sub-request as per the HTTP specification.
+Each part's C<Content-Transfer-Encoding> is C<binary>, except that a
+part whose body ends in a carriage return is C<base64> encoded, because
+MIME counts the line ending before a boundary as part of the boundary.
+Lines end in LF; a parser should accept CRLF as well.
 
-And example request is shown below.
+An example request:
 
-    POST http://example.com HTTP/1.1
+    POST http://example.com/multi HTTP/1.1
     Host: example.com
-    Content-Type: multipart/parallel; boundary="----------=_1236704275-16351-0"
+    Content-Length: 556
+    Content-Type: multipart/parallel; boundary="----------=_1797729478-31191-0"
 
     This is a multi-part message in MIME format...
 
-    ------------=_1236704275-16351-0
+    ------------=_1797729478-31191-0
     Content-Type: application/http-request
     Content-Disposition: inline
     Content-Transfer-Encoding: binary
     MIME-Version: 1.0
     Multipart-Request-ID: 1
 
-    GET http://example.com/1.cgi HTTP/1.0
-    Accept: application/json
+    GET http://example.com/1.html
+    Accept: text/html
 
-    ------------=_1236704275-16351-0
+
+    ------------=_1797729478-31191-0
     Content-Type: application/http-request
     Content-Disposition: inline
     Content-Transfer-Encoding: binary
     MIME-Version: 1.0
-    Multipart-Request-ID: 3
+    Multipart-Request-ID: 2
 
-    POST http://example.com/upload.cgi HTTP/1.0
+    POST http://example.com/upload.cgi
     Content-Type: text/plain
 
     Testing
-
-    ------------=_1236704275-16351-0
-    Content-Type: application/http-request
-    Content-Disposition: inline
-    Content-Transfer-Encoding: binary
-    MIME-Version: 1.0
-    Multipart-Request-ID: 2
-
-    GET http://example.com/2.html HTTP/1.0
-    Accept: text/html
-    If-Modified-Since: Sat, 29 Oct 1994 19:43:31 GMT
-
-
-    ------------=_1236704275-16351-0--
+    ------------=_1797729478-31191-0--
 
 =head2 Response
 
-In the event of success the status of a the response must be 207 (Multi-status).
-The C<Content-Type> of the response must be C<multipart/parallel> and
-must have a single MIME C<boundary> parameter as per the MIME specification.
+If it succeeds, the response's status is C<207 Multi-Status>. Its
+C<Content-Type> is C<multipart/parallel> with a C<boundary> parameter.
 
-The body of the Response must contain one or more MIME parts. There must be a part corresponding
-to each sub-request made. 
+The body of the response contains a MIME part for each sub-request, in
+any order. Each part has a C<Content-Type> of C<application/http-response>
+and the C<Multipart-Request-ID> of the sub-request it answers. Each
+part's body is the sub-response, as described by the HTTP specification,
+except that the status line may leave out the HTTP version. Parts are
+encoded in the same way as in the request.
 
-Each part must have a C<Content-Type> of C<application/http-response>. It must also have a 
-C<Multipart-Request-ID> header which is unique to the whole Response and refers to the sub-request 
-that this sub-response refers to. The responses need not be returned in the same order that they 
-were requested.
+An example response:
 
-The body of each part contains a serialisation of the sub-response as per the HTTP specification.
-
-And example response is shown below.
-
-
-    HTTP/1.0 207 Multi-Status
-    Date: Tue, 10 Mar 2009 18:52:12 GMT
-    Content-Type: multipart/parallel; boundary="----------=_1236711133-3134-3"
+    HTTP/1.1 207 Multi-Status
+    Content-Length: 565
+    Content-Type: multipart/parallel; boundary="----------=_1797729478-31191-1"
 
     This is a multi-part message in MIME format...
 
-    ------------=_1236711133-3134-3
+    ------------=_1797729478-31191-1
     Content-Type: application/http-response
     Content-Disposition: inline
     Content-Transfer-Encoding: binary
     MIME-Version: 1.0
     Multipart-Request-ID: 1
 
-    500 (Internal Server Error)
-    Content-Length: 0
-    Content-Type: text/plain
-
-
-    ------------=_1236711133-3134-3
-    Content-Type: application/http-response
-    Content-Disposition: inline
-    Content-Transfer-Encoding: binary
-    MIME-Version: 1.0
-    Multipart-Request-ID: 3
-
-    200 (Ok)
+    200 OK
     Content-Type: text/html
-    ETag: 7d19575d56b4df91085839f5a9925753d91d8cb2    
 
-    <html>
-        <head>
-            <title>Hello World</title>
-        </head>
-        <body>
-            <p>Bonjour! Nihau! Guten Morgen!</p>
-        </body>
-    </html>
+    <p>Hello</p>
 
-    ------------=_1236711133-3134-3
+    ------------=_1797729478-31191-1
     Content-Type: application/http-response
     Content-Disposition: inline
     Content-Transfer-Encoding: binary
     MIME-Version: 1.0
     Multipart-Request-ID: 2
 
-    404 (Not Found)
+    404 Not Found
     Content-Type: text/plain
 
     http://example.com/upload.cgi not found
+    ------------=_1797729478-31191-1--
 
+=head2 Older versions
 
-------------=_1236711133-3134-3--
-
-
-
+Version 0.5 used C<message/http-request> and C<message/http-response> as
+the parts' types, and its request and response were HTTP/1.0 with no
+C<Host> header. This version reads messages in that format too.
 
 =head1 METHODS
 
 =cut
 
-=head2 create_request <url> [requests]
+=head2 create_request $url, \%requests
 
-=head2 create_request <url> [header] [requests]
+=head2 create_request $url, $headers, \%requests
 
-Create a new multi requests object.
+Returns an L<HTTP::Request> that C<POST>s the requests in C<%requests>
+to C<$url>. The keys of C<%requests> are the IDs of the requests, and its
+values are L<HTTP::Request> objects.
+
+C<$headers> are any extra headers for the request, as an array
+reference or an L<HTTP::Headers> object. The C<Content-Type>,
+C<Content-Length> and C<Host> headers are set for you.
 
 =cut
 sub create_request {
@@ -277,11 +250,17 @@ sub _create_msg {
     return $msg;
 }
 
-=head2 create_response [responses]
+=head2 create_response \%responses
 
-=head2 create_response [header] [responses]
+=head2 create_response $headers, \%responses
 
-Create a new multi-part HTTP::Response object.
+Returns an L<HTTP::Response> with the status C<207 Multi-Status>
+containing the responses in C<%responses>. The keys of C<%responses>
+are the IDs of the requests they answer, and its values are
+L<HTTP::Response> objects.
+
+C<$headers> are any extra headers for the response, as with
+L</create_request>.
 
 =cut
 sub create_response {
@@ -299,22 +278,32 @@ sub create_response {
     return $res;
 }
 
-=head2 parse_request <HTTP::Request>
+=head2 parse_request $request
 
-Returns a hash of Request-IDs to HTTP::Requests.
+Takes an L<HTTP::Request> made by L</create_request> (or anything else
+that follows the L</SPECIFICATION>) and returns a list of IDs and the
+L<HTTP::Request>s they belong to, to put in a hash.
 
-=cut 
+It croaks if C<$request> isn't C<multipart/parallel>, or if a part has
+no ID, has the same ID as another part, or doesn't contain an HTTP
+message.
+
+=cut
 sub parse_request {
     my $class   = shift;
     my $request = shift;
     return $class->_parse_message($request, 'HTTP::Request');
 }
 
-=head2 parse_response <HTTP::Response>
+=head2 parse_response $response
 
-Returns a hash of Request-IDs to HTTP::Responses
+Takes an L<HTTP::Response> made by L</create_response> and returns a list
+of IDs and the L<HTTP::Response>s for the requests with those IDs, to put
+in a hash.
 
-Assumes that the response was a success.
+It croaks in the same cases as L</parse_request>, so check that the
+response was a success before you call it: an error page won't be
+C<multipart/parallel>.
 
 =cut
 sub parse_response {
@@ -369,25 +358,21 @@ sub _map_parts {
     return \%map;
 }
 
-=head1 TEMP FILES
+=head2 ID_FIELD
 
-By default C<HTTP::Request::Multi> does not use tmp files.
+The name of the header holding each part's ID, C<Multipart-Request-ID>.
 
-However, if dealing with large responses, doing so may be faster.
+=head1 TEMPORARY FILES
 
-To use a tmp directory set C<$HTTP::Request::Multi::TMP_DIR> to a path.
+By default C<HTTP::Request::Multi> parses messages in memory.
 
-For example:
-
-    use File::Spec;
-    $HTTP::Request::Multi::TMP_DIR = File::Spec->tmpdir;
-
-or
+When dealing with large messages it may be better to use temporary
+files. To do that, set C<$HTTP::Request::Multi::TMP_DIR> to a directory:
 
     use File::Temp qw(tempdir);
-    $HTTP::Request::Multi::TMP_DIR = tempdir(undef, CLEANUP => 1);
+    $HTTP::Request::Multi::TMP_DIR = tempdir(CLEANUP => 1);
 
-which will clean up after itself.
+The files are removed after each message is parsed.
 
 =cut
 # A new parser every time, so that changes to $TMP_DIR are noticed
@@ -404,28 +389,25 @@ sub _parser {
     return $parser;
 }
 
-=head1 AUTHOR
+=head1 SOURCE AND BUGS
+
+The source is at L<https://github.com/simonwistow/http-request-multi>.
+Please report bugs at
+L<https://github.com/simonwistow/http-request-multi/issues>.
+
+=head1 AUTHORS
 
 Simon Wistow <simon@thegestalt.org>
 
 Martin Atkins <matkins@sixapart.com>
 
-=head1 LICENSE 
+=head1 COPYRIGHT AND LICENSE
 
-HTTP::Request::Multi is free software; you may redistribute it and/or modify 
-it under the same terms as Perl itself.
+Except where otherwise noted, HTTP::Request::Multi is Copyright 2009 Simon
+Wistow.
 
-=head1 AUTHOR & COPYRIGHT 
-
-Except where otherwise noted, HTTP::Request::Multi is Copyright 2009 Simon Wistow. 
-
-All rights reserved.
-
-=head1 SUBVERSION 
-
-The latest version of HTTP::Request::Multi can be found at
-
-    http://code.sixapart.com/svn/HTTP-Request-Multi/trunk/
+HTTP::Request::Multi is free software; you may redistribute it and/or
+modify it under the same terms as Perl itself.
 
 =cut
 1;

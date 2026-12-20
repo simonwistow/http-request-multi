@@ -25,6 +25,14 @@ Revision history for HTTP-Request-Multi
           response's Content-Length is always recalculated.
         - Parts are written in the order of their IDs so the output is
           always the same.
+        - Rewrite the documentation: fix the SYNOPSIS, which didn't compile,
+          the server example, which looked for the request IDs in the wrong
+          place, and the examples in the SPECIFICATION, and describe the
+          arguments, errors and encodings.
+        - Replace examples/proxy, whose base class
+          HTTP::Server::Simple::Request was never released, with
+          examples/proxy.psgi, which also limits the hosts it fetches from
+          to those in MULTI_PROXY_HOSTS.
 
 0.5    2009-03-10
         - First release.

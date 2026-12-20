@@ -19,7 +19,7 @@ round trip.
 The server, or a proxy in front of it, has to understand the format: it
 splits the request with parse_request, makes each sub-request, and
 returns create_response. The format is described in the module's
-documentation, and examples/proxy is a small proxy that does this.
+documentation, and examples/proxy.psgi is a small proxy that does this.
 
 INSTALLATION
 
