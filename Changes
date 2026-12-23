@@ -1,6 +1,6 @@
 Revision history for HTTP-Request-Multi
 
-0.6    UNRELEASED
+0.6    2026-12-23
         - Move to GitHub, with the history from both Subversion
           repositories, and build with ExtUtils::MakeMaker rather than
           Module::Build.
