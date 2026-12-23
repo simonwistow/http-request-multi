@@ -58,6 +58,8 @@ jobs:
         run: |
           cpanm --notest --installdeps .
           cpanm --notest Test::Pod Test::Pod::Coverage Pod::Coverage Test::CheckManifest
+          # For t/09-proxy.t, which tests examples/proxy.psgi and skips without these
+          cpanm --notest Plack Test::TCP LWP::Parallel
 
       - name: Build and test with RELEASE_TESTING
         env:

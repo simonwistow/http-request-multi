@@ -1,5 +1,9 @@
 Revision history for HTTP-Request-Multi
 
+0.7    UNRELEASED
+        - Test examples/proxy.psgi (skipped unless Plack, Test::TCP and
+          LWP::Parallel are installed).
+
 0.6    2026-12-23
         - Move to GitHub, with the history from both Subversion
           repositories, and build with ExtUtils::MakeMaker rather than

@@ -15,6 +15,7 @@ t/05-tmp-dir.t
 t/06-errors.t
 t/07-order.t
 t/08-compat.t
+t/09-proxy.t
 t/manifest.t
 t/pod-coverage.t
 t/pod.t
