@@ -4,7 +4,7 @@ Revision history for HTTP-Request-Multi
         - Move to GitHub, with the history from both Subversion
           repositories, and build with ExtUtils::MakeMaker rather than
           Module::Build.
-        - Needs Perl 5.10 or later.
+        - Needs Perl 5.22 or later.
         - Only run the POD and MANIFEST tests when RELEASE_TESTING is set.
         - Fix sub-request and sub-response bodies gaining a newline if they
           didn't end in one, which broke binary uploads and downloads. A

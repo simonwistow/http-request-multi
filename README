@@ -23,7 +23,7 @@ documentation, and examples/proxy.psgi is a small proxy that does this.
 
 INSTALLATION
 
-Needs Perl 5.10 or later.
+Needs Perl 5.22 or later.
 
 To install this module, run the following commands:
 
